@@ -18,6 +18,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
     case virtualCockpit = "cockpit"
     case navHud = "navhud"
     case warpTunnel = "warp"
+    case navMax = "navmax"
 
     public var id: String { rawValue }
 
@@ -42,6 +43,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return .official
         case .navHud: return .official
         case .warpTunnel: return .official
+        case .navMax: return .community
         }
     }
 
@@ -62,6 +64,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return false
         case .navHud: return false
         case .warpTunnel: return false
+        case .navMax: return false
         }
     }
 
@@ -78,6 +81,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         case .navHud: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         case .warpTunnel: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: true)
+        case .navMax: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         }
     }
 
@@ -94,6 +98,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         case .navHud: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         case .warpTunnel: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
+        case .navMax: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         }
     }
 
@@ -121,6 +126,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return "超跑座舱"
         case .navHud: return "战机导航"
         case .warpTunnel: return "曲速穿梭"
+        case .navMax: return "领航视界"
         }
     }
 
@@ -136,6 +142,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return "金属红针表盘"
         case .navHud: return "对称地图导航"
         case .warpTunnel: return "动态科幻穿梭"
+        case .navMax: return "导航最大化"
         }
     }
 
@@ -151,6 +158,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return "金属红针表盘 · 响应式圆表 · 双侧对称数据区"
         case .navHud: return "自适应高德地图 · 对称战机HUD · 骑行转向指引"
         case .warpTunnel: return "动态3D曲速隧道 · 随速星流穿梭 · 等离子能量翼"
+        case .navMax: return "大面积导航视口 · 紧凑车速功率 · 避开右侧禁区"
         }
     }
 
@@ -167,6 +175,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return "双表盘金属座舱风格：居中机械指针车速大表盘配红区警告刻度，左上配置功率/纵向 G 共用副圆表，搭配无框对称遥测读数、紧凑胎压条与可插拔导航视口，兼顾经典机械质感与现代清晰度。"
         case .navHud: return "战机平视座舱风格：专为高德骑行导航深度打造，采用无框暗角融合导航视口（巡航待机时自动展示电子罗盘与航向），居中大车速配双侧标尺与底部双向功率/G 值推进带，并支持简易大箭头模式。"
         case .warpTunnel: return "动态科幻穿梭风格：内置 3D 透视八角曲速隧道、56 道随速拉长星流光束、跑道脉冲与转向视差，居中大车速配双侧瞄准弧与宽幅等离子功率/G 值推进带，静止待机时亦保持柔顺动态漂移。"
+        case .navMax: return "导航最大化无框主题：放大左侧/主区域导航视口并融合暗角，压缩车速与整瓦功率/纵向G值到精简区域，避开顶部与右侧原生遮挡区，按需展示胎压、电量、续航与极速。"
         }
     }
 
@@ -183,6 +192,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return "@Fancy"
         case .navHud: return "@Fancy"
         case .warpTunnel: return "@Fancy"
+        case .navMax: return "@ninebotdash-user"
         }
     }
 
@@ -199,6 +209,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .virtualCockpit: return "https://github.com/zyfzsi"
         case .navHud: return "https://github.com/zyfzsi"
         case .warpTunnel: return "https://github.com/zyfzsi"
+        case .navMax: return "https://github.com/zyfzsi/NinebotDash"
         }
     }
 }
@@ -222,5 +233,6 @@ public func dispatchRegisteredTheme(
     case .virtualCockpit: drawVirtualCockpitTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .navHud: drawNavHudTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .warpTunnel: drawWarpTunnelTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
+    case .navMax: drawNavMaxTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     }
 }
