@@ -9,7 +9,7 @@ import Foundation
 // name: 领航视界
 // shortTag: 导航最大化
 // subtitle: 大面积导航视口 · 紧凑车速功率 · 避开右侧禁区
-// description: 导航最大化无框主题：放大左侧/主区域导航视口并融合暗角，压缩车速与整瓦功率/纵向G值到精简区域，避开顶部与右侧原生遮挡区，按需展示胎压、电量、续航与极速。
+// description: 导航最大化无框主题：放大主区域导航视口并融合暗角，压缩车速与整瓦功率/纵向G值到精简区域，避开顶部与右侧原生遮挡区，按需展示胎压、电量、续航与极速。
 // author: @ninebotdash-user
 // authorUrl: https://github.com/zyfzsi/NinebotDash
 // appearance: dark
@@ -97,36 +97,32 @@ public func drawNavMaxTheme(
     canvas.save()
     canvas.clipOutKeepouts()
 
-    // 2. 导航优先大视口：在主自由区（避开顶部与右侧禁区）扩展导航视口
-    let navMaxW = dMax(mPx(m, 340.0), dMin(stage.workRect.width * 0.66, sp.width - mPx(m, 236.0)))
-    let navMaxH = dMax(mPx(m, 210.0), stage.midLoadSlot.rect.minY - stage.workRect.minY - mHy(m, 8.0))
-    let navMaxX = stage.navDockedLeft ? stage.workRect.minX : (stage.workRect.maxX - navMaxW)
-    let expandedNavRect = DashRect(
-        x: navMaxX,
-        y: stage.workRect.minY,
-        width: navMaxW,
-        height: navMaxH
-    )
-    let expandedNavSlot = DashLayoutSlot(rect: expandedNavRect, visible: true, scale: 1.0)
+    // 2. 导航主视口（使用 stage.navSlot，自动避开禁区与跨屏镜像）
+    let navR = stage.navSlot.rect
     drawNavViewportWidget(
         canvas: canvas,
-        slot: expandedNavSlot,
+        slot: stage.navSlot,
         slideOffsetX: stage.navSlideOffsetX,
         ctx: ctx,
         pal: dashPal,
         frameStyle: NavFrameStyle.seamlessVignette
     )
 
-    // 3. 右侧紧凑车速与功率/G值区（严格落在 x < 616 或 y >= 268 安全区，避开右悬浮框禁区）
-    let rightPaneX = expandedNavRect.maxX + mWx(m, 14.0)
-    let rightPaneW = dMax(mPx(m, 150.0), stage.workRect.maxX - rightPaneX)
-    let speedTopY = stage.workRect.minY + mHy(m, 18.0)
+    // 3. 紧凑车速与时间（放在主视口旁安全区内，避开右侧悬浮框禁区）
+    let sideLeftX = stage.navDockedLeft
+        ? dMax(navR.maxX + mWx(m, 12.0), stage.workRect.minX)
+        : stage.workRect.minX
+    let sideRightX = stage.navDockedLeft
+        ? stage.workRect.maxX
+        : dMin(navR.minX - mWx(m, 12.0), stage.workRect.maxX)
+    let sideW = dMax(mPx(m, 120.0), sideRightX - sideLeftX)
+    let sideMidX = sideLeftX + sideW * 0.5
 
     let clockSlot = formatSingleMetric(kind: MetricKind.clock, ctx: ctx, pal: dashPal)
     canvas.drawText(
         text: clockSlot.value,
-        x: rightPaneX + rightPaneW * 0.5,
-        y: speedTopY,
+        x: sideMidX,
+        y: stage.workRect.minY + mHy(m, 18.0),
         size: mSp(m, 18.0),
         weight: DashFontWeight.heavy,
         color: pal.silver,
@@ -136,9 +132,9 @@ public func drawNavMaxTheme(
 
     let speedInt = iMax(0, roundInt(s.speedKmh))
     let speedText = "\(speedInt)"
-    let rawSpeedSize = strLen(speedText) >= 3 ? 64.0 : 78.0
-    let speedSize = dMin(mSp(m, rawSpeedSize), rightPaneW * 0.58)
-    let speedY = speedTopY + mHy(m, 54.0)
+    let rawSpeedSize = strLen(speedText) >= 3 ? 62.0 : 76.0
+    let speedSize = dMin(mSp(m, rawSpeedSize), sideW * 0.56)
+    let speedY = stage.workRect.minY + mHy(m, 68.0)
 
     let isRegen = ctx.fx.loadRegenFrac > 0.02 && ctx.fx.loadRegenFrac >= ctx.fx.loadOutFrac
     let speedColor = isRegen
@@ -147,7 +143,7 @@ public func drawNavMaxTheme(
 
     canvas.drawText(
         text: speedText,
-        x: rightPaneX + rightPaneW * 0.46,
+        x: sideMidX,
         y: speedY,
         size: speedSize,
         weight: DashFontWeight.heavy,
@@ -158,8 +154,8 @@ public func drawNavMaxTheme(
     )
     canvas.drawText(
         text: "km/h",
-        x: rightPaneX + rightPaneW * 0.46,
-        y: speedY + speedSize * 0.52,
+        x: sideMidX,
+        y: speedY + speedSize * 0.50,
         size: mSp(m, 12.0),
         weight: DashFontWeight.bold,
         color: pal.dim,
@@ -167,30 +163,21 @@ public func drawNavMaxTheme(
         monoDigits: false
     )
 
-    // 4. 紧凑功率 / 纵向 G 共用显示（整瓦 W，不缩写为 kW；无功率时切 G）
-    let loadCompactSlot = DashLayoutSlot(
-        rect: DashRect(
-            x: rightPaneX,
-            y: speedY + speedSize * 0.68,
-            width: rightPaneW,
-            height: mHy(m, 64.0)
-        ),
-        visible: true,
-        scale: 0.82
-    )
+    // 4. 紧凑功率 / 纵向 G 共用组件（使用 stage.midLoadSlot，整瓦 W / 纵向 G 自动切换）
     drawSharedLoadReadoutWidget(
         canvas: canvas,
-        slot: loadCompactSlot,
+        slot: stage.midLoadSlot,
         ctx: ctx,
         pal: dashPal,
         skew: 0.0,
         showSubtitle: true
     )
 
-    // 5. 底部遥测条（y >= 268 全宽畅通区：极速、电量、续航/均速、电压、胎压）
-    let lowerTopY = dMax(mHy(m, 336.0), expandedNavRect.maxY + mHy(m, 10.0))
-    let line1Y = lowerTopY + mHy(m, 16.0)
-    let line2Y = lowerTopY + mHy(m, 44.0)
+    // 5. 下部遥测区（极速、里程、电压、电量、续航与紧凑无框胎压）
+    let leftR = stage.lowerLeftSlot.rect
+    let rightR = stage.lowerRightSlot.rect
+    let line1Y = dMax(leftR.minY + mHy(m, 14.0), mHy(m, 344.0))
+    let line2Y = line1Y + mHy(m, 26.0)
 
     let maxSpdSlot = formatSingleMetric(kind: MetricKind.maxSpeed, ctx: ctx, pal: dashPal)
     let batSlot = resolveMetricSlot(blePrimary: MetricKind.vehicleBattery, gpsFallback: MetricKind.avgSpeed, ctx: ctx, pal: dashPal)
@@ -203,7 +190,7 @@ public func drawNavMaxTheme(
 
     canvas.drawText(
         text: leftSummary,
-        x: mPx(m, 22.0),
+        x: leftR.minX,
         y: line1Y,
         size: mSp(m, 17.5),
         weight: DashFontWeight.bold,
@@ -228,7 +215,7 @@ public func drawNavMaxTheme(
 
     canvas.drawText(
         text: rightText,
-        x: sp.width - mPx(m, 22.0),
+        x: rightR.maxX,
         y: line1Y,
         size: mSp(m, 17.5),
         weight: DashFontWeight.bold,
@@ -237,12 +224,11 @@ public func drawNavMaxTheme(
         monoDigits: true
     )
 
-    // 紧凑无框原厂胎压（有数据时优先展示，小字号 <= 15.5pt，无数据时 0 像素隐藏）
     if hasPriorityTirePressure(ctx) {
         let tpRect = DashRect(
-            x: mPx(m, 22.0),
+            x: leftR.minX,
             y: line2Y - mHy(m, 10.0),
-            width: sp.width - mPx(m, 44.0),
+            width: dMax(leftR.width, sp.width * 0.55),
             height: mHy(m, 22.0)
         )
         drawTirePressureWidget(canvas: canvas, rect: tpRect, ctx: ctx, pal: dashPal, showFrame: false)
