@@ -12,6 +12,7 @@ workflows:
       - name: Build unsigned iOS app
         script: |
           set -o pipefail
+          mkdir -p build
           xcodebuild \
             -project NinebotDash.xcodeproj \
             -scheme NinebotDash \
