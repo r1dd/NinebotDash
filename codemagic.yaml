@@ -1,0 +1,42 @@
+@'
+workflows:
+ios-unsigned-ipa:
+name: Build Unsigned iOS IPA
+max_build_duration: 30
+instance_type: mac_mini_m2
+environment:
+  xcode: latest
+scripts:
+  - name: Check Xcode schemes
+    script: |
+      xcodebuild -project NinebotDash.xcodeproj -list
+  - name: Build unsigned iOS app
+    script: |
+      set -o pipefail
+      xcodebuild \
+        -project NinebotDash.xcodeproj \
+        -scheme NinebotDash \
+        -configuration Release \
+        -sdk iphoneos \
+        -derivedDataPath build/DerivedData \
+        CODE_SIGN_IDENTITY="" \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGNING_ALLOWED=NO \
+        clean build | tee build/xcodebuild.log
+  - name: Package unsigned IPA
+    script: |
+      mkdir -p build/ipa/Payload
+      APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -n 1)
+      if [ -z "$APP_PATH" ]; then
+        echo "ERROR: .app bundle not found in Release-iphoneos"
+        exit 1
+      fi
+      echo "Found app: $APP_PATH"
+      cp -R "$APP_PATH" build/ipa/Payload/
+      cd build/ipa
+      zip -qry ../../NinebotDash-unsigned.ipa Payload
+      ls -lh ../../NinebotDash-unsigned.ipa
+artifacts:
+  - NinebotDash-unsigned.ipa
+  - build/xcodebuild.log
+'@ | Set-Content -Path codemagic.yaml -Encoding UTF8
