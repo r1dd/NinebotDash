@@ -6,14 +6,6 @@ import Foundation
 
 // MARK: - Pluggable Cross-Theme & Multi-Resolution Navigation Viewport Widget
 // Auto-synced to Android Kotlin via `Tools/sync_themes.py`.
-//
-// Features:
-//   - 100% slot-relative & resolution-independent (auto-scales across 4.3", 5", 7", and mirrored docks).
-//   - Lockstep `viewportScale` on both Amap static dark tiles and Mercator route polylines so routes
-//     stay pixel-locked to street geometry at every viewport size.
-//   - Auto-promotes high-contrast Simple Large Turn-Arrow mode on ultra-compact slots (`height < 138px`).
-//   - Palette-injected (`DashThemePalette`) with two framing styles (`seamlessVignette` / `sportBezel`).
-//   - Zero-cost short-circuit when collapsed (`!slot.isVisible`), smooth slide+fade during transitions.
 
 public enum NavFrameStyle: String, Equatable, Sendable {
     case seamlessVignette
@@ -26,7 +18,8 @@ public func drawNavViewportWidget(
     slideOffsetX: Double,
     ctx: DashThemeContext,
     pal: DashThemePalette,
-    frameStyle: NavFrameStyle
+    frameStyle: NavFrameStyle,
+    brightMapBackdrop: Bool = false
 ) {
     guard slot.isVisible else { return }
 
@@ -85,13 +78,13 @@ public func drawNavViewportWidget(
             isActive: isActive,
             accent: accent,
             pal: pal,
-            frameStyle: frameStyle
+            frameStyle: frameStyle,
+            brightMapBackdrop: brightMapBackdrop && nav.hasMapBackdrop
         )
     }
 
     canvas.restore()
 
-    // Frameless cluster integration (Spec v3.2: NO 4-sided web card border around navigation viewport!)
     let edgeAccent = withAlpha(accent, (frameStyle == NavFrameStyle.sportBezel ? 0.72 : 0.52) * a)
     let tickY = box.y + dMax(2.6, 3.0 * vpScale)
     let pad = 12.0 * vpScale
@@ -113,9 +106,12 @@ private func drawMapNavContent(
     isActive: Bool,
     accent: DashColor,
     pal: DashThemePalette,
-    frameStyle: NavFrameStyle
+    frameStyle: NavFrameStyle,
+    brightMapBackdrop: Bool
 ) {
-    let bgCol = pal.isDark ? withAlpha(pal.bgPrimary, alpha) : rgba(14.0, 22.0, 36.0, alpha)
+    let bgCol = brightMapBackdrop
+        ? rgba(232.0, 238.0, 245.0, alpha)
+        : (pal.isDark ? withAlpha(pal.bgPrimary, alpha) : rgba(14.0, 22.0, 36.0, alpha))
     canvas.fillRect(rect: box, color: bgCol)
 
     let headerReserved = 44.0 * vpScale
@@ -130,13 +126,12 @@ private func drawMapNavContent(
         riderY: riderY,
         vpScale: vpScale,
         headingDeg: heading,
-        accent: accent,
-        alpha: alpha
+        accent: brightMapBackdrop ? rgba(0.0, 122.0, 188.0) : accent,
+        alpha: brightMapBackdrop ? alpha * 0.55 : alpha
     )
 
     if nav.hasMapBackdrop {
         let tilePx = 512.0
-        // Lockstep `vpScale` keeps raster streets aligned 1:1 with projected vector route points!
         let drawSize = tilePx * dMax(0.25, nav.mapBackdropScale) * vpScale
         let anchorX = 0.5 + (nav.mapBackdropOffsetX / tilePx)
         let anchorY = 0.5 + (nav.mapBackdropOffsetY / tilePx)
@@ -149,9 +144,11 @@ private func drawMapNavContent(
             anchorX: anchorX,
             anchorY: anchorY,
             rotationDeg: -heading,
-            alpha: 0.92 * alpha
+            alpha: (brightMapBackdrop ? 1.0 : 0.92) * alpha
         )
-        canvas.fillRect(rect: box, color: rgba(2.0, 5.0, 11.0, 0.24 * alpha))
+        if !brightMapBackdrop {
+            canvas.fillRect(rect: box, color: rgba(2.0, 5.0, 11.0, 0.24 * alpha))
+        }
     }
 
     if isActive {
@@ -162,12 +159,19 @@ private func drawMapNavContent(
             riderY: riderY,
             vpScale: vpScale,
             alpha: alpha,
-            accent: accent,
+            accent: brightMapBackdrop ? rgba(0.0, 110.0, 220.0) : accent,
             pal: pal
         )
     }
 
-    drawNavRiderDelta(canvas: canvas, x: riderX, y: riderY, vpScale: vpScale, alpha: alpha, accent: accent)
+    drawNavRiderDelta(
+        canvas: canvas,
+        x: riderX,
+        y: riderY,
+        vpScale: vpScale,
+        alpha: alpha,
+        accent: brightMapBackdrop ? rgba(0.0, 110.0, 220.0) : accent
+    )
     drawNavNorthMarker(
         canvas: canvas,
         mapRect: mapRect,
@@ -179,37 +183,54 @@ private func drawMapNavContent(
         pal: pal
     )
 
-    // 4-edge OLED/Cluster scrims so map edges melt seamlessly into `pal.bgPrimary` with ZERO web box frame!
-    let scrimBase = pal.isDark ? pal.bgPrimary : rgba(14.0, 22.0, 36.0)
-    let topScrimH = 88.0 * vpScale
-    let botScrimH = 34.0 * vpScale
-    let sideScrimW = 16.0 * vpScale
+    if brightMapBackdrop {
+        // Soft dark edge scrims at top/bottom for crisp white overlay text readability while keeping center map bright & colorful
+        let topScrimH = 74.0 * vpScale
+        let botScrimH = 30.0 * vpScale
+        canvas.fillLinearGradient(
+            rect: DashRect(x: box.x, y: box.y, width: box.width, height: topScrimH),
+            x1: box.midX, y1: box.y, x2: box.midX, y2: box.y + topScrimH,
+            colors: [rgba(8.0, 14.0, 24.0, 0.82 * alpha), rgba(8.0, 14.0, 24.0, 0.36 * alpha), rgba(8.0, 14.0, 24.0, 0.0)],
+            locations: [0.0, 0.68, 1.0]
+        )
+        canvas.fillLinearGradient(
+            rect: DashRect(x: box.x, y: box.y + box.height - botScrimH, width: box.width, height: botScrimH),
+            x1: box.midX, y1: box.maxY - botScrimH, x2: box.midX, y2: box.maxY,
+            colors: [rgba(8.0, 14.0, 24.0, 0.0), rgba(8.0, 14.0, 24.0, 0.56 * alpha), rgba(8.0, 14.0, 24.0, 0.84 * alpha)],
+            locations: [0.0, 0.55, 1.0]
+        )
+    } else {
+        let scrimBase = pal.isDark ? pal.bgPrimary : rgba(14.0, 22.0, 36.0)
+        let topScrimH = 88.0 * vpScale
+        let botScrimH = 34.0 * vpScale
+        let sideScrimW = 16.0 * vpScale
 
-    canvas.fillLinearGradient(
-        rect: DashRect(x: box.x, y: box.y, width: box.width, height: topScrimH),
-        x1: box.midX, y1: box.y, x2: box.midX, y2: box.y + topScrimH,
-        colors: [withAlpha(scrimBase, 0.97 * alpha), withAlpha(scrimBase, 0.84 * alpha), withAlpha(scrimBase, 0.0)],
-        locations: [0.0, 0.72, 1.0]
-    )
-    canvas.fillLinearGradient(
-        rect: DashRect(x: box.x, y: box.y + box.height - botScrimH, width: box.width, height: botScrimH),
-        x1: box.midX, y1: box.maxY - botScrimH, x2: box.midX, y2: box.maxY,
-        colors: [withAlpha(scrimBase, 0.0), withAlpha(scrimBase, 0.84 * alpha), withAlpha(scrimBase, 0.98 * alpha)],
-        locations: [0.0, 0.58, 1.0]
-    )
-    if pal.isDark {
         canvas.fillLinearGradient(
-            rect: DashRect(x: box.x, y: box.y, width: sideScrimW, height: box.height),
-            x1: box.x, y1: box.midY, x2: box.x + sideScrimW, y2: box.midY,
-            colors: [withAlpha(scrimBase, 0.82 * alpha), withAlpha(scrimBase, 0.0)],
-            locations: [0.0, 1.0]
+            rect: DashRect(x: box.x, y: box.y, width: box.width, height: topScrimH),
+            x1: box.midX, y1: box.y, x2: box.midX, y2: box.y + topScrimH,
+            colors: [withAlpha(scrimBase, 0.97 * alpha), withAlpha(scrimBase, 0.84 * alpha), withAlpha(scrimBase, 0.0)],
+            locations: [0.0, 0.72, 1.0]
         )
         canvas.fillLinearGradient(
-            rect: DashRect(x: box.maxX - sideScrimW, y: box.y, width: sideScrimW, height: box.height),
-            x1: box.maxX - sideScrimW, y1: box.midY, x2: box.maxX, y2: box.midY,
-            colors: [withAlpha(scrimBase, 0.0), withAlpha(scrimBase, 0.82 * alpha)],
-            locations: [0.0, 1.0]
+            rect: DashRect(x: box.x, y: box.y + box.height - botScrimH, width: box.width, height: botScrimH),
+            x1: box.midX, y1: box.maxY - botScrimH, x2: box.midX, y2: box.maxY,
+            colors: [withAlpha(scrimBase, 0.0), withAlpha(scrimBase, 0.84 * alpha), withAlpha(scrimBase, 0.98 * alpha)],
+            locations: [0.0, 0.58, 1.0]
         )
+        if pal.isDark {
+            canvas.fillLinearGradient(
+                rect: DashRect(x: box.x, y: box.y, width: sideScrimW, height: box.height),
+                x1: box.x, y1: box.midY, x2: box.x + sideScrimW, y2: box.midY,
+                colors: [withAlpha(scrimBase, 0.82 * alpha), withAlpha(scrimBase, 0.0)],
+                locations: [0.0, 1.0]
+            )
+            canvas.fillLinearGradient(
+                rect: DashRect(x: box.maxX - sideScrimW, y: box.y, width: sideScrimW, height: box.height),
+                x1: box.maxX - sideScrimW, y1: box.midY, x2: box.maxX, y2: box.midY,
+                colors: [withAlpha(scrimBase, 0.0), withAlpha(scrimBase, 0.82 * alpha)],
+                locations: [0.0, 1.0]
+            )
+        }
     }
 
     drawNavHeaderOverlay(
@@ -220,7 +241,7 @@ private func drawMapNavContent(
         nav: nav,
         s: s,
         isActive: isActive,
-        accent: accent,
+        accent: brightMapBackdrop ? rgba(0.0, 214.0, 255.0) : accent,
         pal: pal
     )
     drawNavFooterOverlay(
@@ -230,7 +251,7 @@ private func drawMapNavContent(
         alpha: alpha,
         nav: nav,
         isActive: isActive,
-        accent: accent,
+        accent: brightMapBackdrop ? rgba(0.0, 214.0, 255.0) : accent,
         pal: pal
     )
 }
