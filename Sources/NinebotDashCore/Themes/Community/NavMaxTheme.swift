@@ -498,43 +498,46 @@ public func drawNavMaxTheme(
             monoDigits: true
         )
 
-        // 左侧 R · J · D 统一随速度与导航状态变色，中间分隔替换为随导航方向旋转与变色的领航箭头，铺满左侧整条
-        let spdFrac = dClamp(ctx.fx.speedFrac, 0.0, 1.0)
-        let isRegen = ctx.fx.loadRegenFrac > 0.02 && ctx.fx.loadRegenFrac >= ctx.fx.loadOutFrac
+        // 左侧 R · J · D 按 0..40 km/h 区间映射渐变（即便能开到 50 km/h，40 km/h 即进入烈焰红极速段，30~35 km/h 左右明显金黄）：冰青(128,244,255) → 金黄(255,196,56) → 烈焰红(255,116,134)；偏航洋红(244,72,224)；回收/到达电光紫(176,108,255)
         let isRerouting = ctx.effectiveNav.status == NavigationStatus.rerouting
         let isArrived = ctx.effectiveNav.status == NavigationStatus.arrived
+        let isRegen = ctx.fx.loadRegenFrac > 0.02 && ctx.fx.loadRegenFrac >= ctx.fx.loadOutFrac
         let isNavigating = ctx.effectiveNav.status == NavigationStatus.navigating
+
+        let electricPurple = rgba(176.0, 108.0, 255.0)
+        let rawSpeed = dMax(0.0, s.speedKmh)
+        let cap40Frac = rawSpeed > 0.1 ? dClamp(rawSpeed / 40.0, 0.0, 1.0) : dClamp(ctx.fx.speedFrac, 0.0, 1.0)
+        let easedT = cap40Frac * cap40Frac * (3.0 - 2.0 * cap40Frac)
 
         let unifiedRjdColor: DashColor
         if isRerouting {
-            unifiedRjdColor = pal.amberHi
-        } else if isArrived || isRegen {
-            unifiedRjdColor = pal.emeraldHi
-        } else if spdFrac < 0.35 {
-            let t = dClamp(spdFrac / 0.35, 0.0, 1.0)
-            unifiedRjdColor = mixColor(pal.cyanHi, pal.emeraldHi, t)
-        } else if spdFrac < 0.70 {
-            let t = dClamp((spdFrac - 0.35) / 0.35, 0.0, 1.0)
-            unifiedRjdColor = mixColor(pal.emeraldHi, pal.amberHi, t)
+            unifiedRjdColor = pal.magenta
+        } else if isArrived {
+            unifiedRjdColor = electricPurple
+        } else if isRegen && rawSpeed < 12.0 {
+            unifiedRjdColor = electricPurple
+        } else if easedT < 0.40 {
+            let u = dClamp(easedT / 0.40, 0.0, 1.0)
+            unifiedRjdColor = mixColor(pal.cyanHi, pal.gold, u)
         } else {
-            let t = dClamp((spdFrac - 0.70) / 0.30, 0.0, 1.0)
-            unifiedRjdColor = mixColor(pal.amberHi, pal.crimsonHi, t)
+            let u = dClamp((easedT - 0.40) / 0.60, 0.0, 1.0)
+            unifiedRjdColor = mixColor(pal.gold, pal.crimsonHi, u)
         }
 
         let arrowColor: DashColor
         if isRerouting {
-            arrowColor = pal.amberHi
+            arrowColor = pal.magenta
         } else if isArrived {
-            arrowColor = pal.emeraldHi
+            arrowColor = electricPurple
         } else if isNavigating {
-            arrowColor = mixColor(pal.cyanHi, unifiedRjdColor, 0.55)
+            arrowColor = mixColor(pal.cyanHi, unifiedRjdColor, 0.80)
         } else {
             arrowColor = unifiedRjdColor
         }
 
-        let glowBoost = 0.45 + spdFrac * 0.35
+        let glowBoost = 0.45 + cap40Frac * 0.38
         let rjdGlow = withAlpha(unifiedRjdColor, glowBoost)
-        let arrowGlow = withAlpha(arrowColor, dMin(0.90, glowBoost + 0.12))
+        let arrowGlow = withAlpha(arrowColor, dMin(0.92, glowBoost + 0.10))
 
         let rjdLeftX = rightZoneLeft + mWx(m, 2.0)
         let rjdRightX = statusLeftX - mWx(m, 12.0)
