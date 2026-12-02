@@ -6,13 +6,39 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Fetches, dark-styles, and LRU-caches quantized 512x512 Amap static map tiles
-/// for crisp lock-screen-safe obsidian cockpit street backdrops.
+public enum MapBackdropMode: String, CaseIterable, Codable, Sendable {
+    case dark
+    case color
+    case light
+
+    public var displayName: String {
+        switch self {
+        case .dark: return "暗黑街道（默认）"
+        case .color: return "标准彩色地图"
+        case .light: return "白天明亮底图"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .dark: return "暗黑"
+        case .color: return "彩色"
+        case .light: return "白天"
+        }
+    }
+
+    public var isBrightBackdrop: Bool {
+        self == .color || self == .light
+    }
+}
+
+/// Fetches, styles (.dark / .color / .light), and LRU-caches quantized 512x512 Amap static map tiles.
 public final class DarkMapTileProcessor {
     public struct CachedTile {
         public let cell: GeoCoordMath.QuantizedTileCell
         public let image: CGImage
         public let token: Int
+        public let mode: MapBackdropMode
     }
 
     public static let tileZoom = 16
@@ -31,6 +57,7 @@ public final class DarkMapTileProcessor {
     private var nextToken: Int = 1
     private var generation: UInt64 = 1
     private var lastApiKeyHash: Int = 0
+    private var lastMode: MapBackdropMode = .dark
     private var activeTile: CachedTile?
 
     public var onLog: ((String) -> Void)?
@@ -55,11 +82,13 @@ public final class DarkMapTileProcessor {
         }
     }
 
-    /// Returns the best currently cached tile covering `gcjPoint` (and triggers a generation-scoped async fetch if needed).
+    /// Returns the best currently cached tile covering `gcjPoint` for the requested `mode`
+    /// (and triggers a generation-scoped async fetch if needed).
     public func resolveTile(
         for gcjPoint: NavigationGeoPoint,
         apiKey: String,
         enabled: Bool,
+        mode: MapBackdropMode = .dark,
         uptime: Double
     ) -> CachedTile? {
         guard enabled else {
@@ -73,13 +102,13 @@ public final class DarkMapTileProcessor {
             zoom: Self.tileZoom,
             gridStepPx: Self.gridStepPx
         )
-        let key = targetCell.cacheKey
+        let key = "\(mode.rawValue)|\(targetCell.cacheKey)"
         let keyHash = cleanKey.hashValue
 
         var fetchGeneration: UInt64?
         var cancelledOldTasks: [Task<Void, Never>] = []
         let bestCached: CachedTile? = lock.withLock {
-            if lastApiKeyHash != 0 && lastApiKeyHash != keyHash {
+            if (lastApiKeyHash != 0 && lastApiKeyHash != keyHash) || lastMode != mode {
                 generation &+= 1
                 cancelledOldTasks = Array(inFlightTasks.values)
                 inFlightTasks.removeAll()
@@ -89,6 +118,7 @@ public final class DarkMapTileProcessor {
                 activeTile = nil
             }
             lastApiKeyHash = keyHash
+            lastMode = mode
 
             if let hit = cache[key] {
                 touchLRULocked(key)
@@ -99,8 +129,7 @@ public final class DarkMapTileProcessor {
             if inFlightTasks[key] == nil && inFlightTasks.count < Self.maxConcurrentFetches && uptime >= cooldownUntil {
                 fetchGeneration = generation
             }
-            // Keep showing previously cached tile only while rider stays safely within its rotated viewport coverage
-            if let prev = activeTile {
+            if let prev = activeTile, prev.mode == mode {
                 let riderWorld = GeoCoordMath.latLngToWorldPx(gcjPoint, zoom: prev.cell.zoom)
                 let dx = abs(riderWorld.x - prev.cell.centerWorldPx.x)
                 let dy = abs(riderWorld.y - prev.cell.centerWorldPx.y)
@@ -118,7 +147,7 @@ public final class DarkMapTileProcessor {
         if let gen = fetchGeneration {
             let task = Task<Void, Never>.detached(priority: .utility) { [weak self] in
                 guard let self else { return }
-                await self.fetchAndStyleTile(cell: targetCell, apiKey: cleanKey, expectedGeneration: gen)
+                await self.fetchAndStyleTile(cell: targetCell, apiKey: cleanKey, mode: mode, expectedGeneration: gen)
             }
             let shouldCancelImmediately: Bool = lock.withLock {
                 if generation != gen || inFlightTasks[key] != nil {
@@ -137,9 +166,10 @@ public final class DarkMapTileProcessor {
     private func fetchAndStyleTile(
         cell: GeoCoordMath.QuantizedTileCell,
         apiKey: String,
+        mode: MapBackdropMode,
         expectedGeneration: UInt64
     ) async {
-        let key = cell.cacheKey
+        let key = "\(mode.rawValue)|\(cell.cacheKey)"
         do {
             try Task.checkCancellation()
             let data = try await client.fetchStaticMapPNG(
@@ -149,7 +179,7 @@ public final class DarkMapTileProcessor {
                 sizePx: Self.tileSizePx
             )
             try Task.checkCancellation()
-            guard let styled = Self.decodeAndDarkStyle(pngData: data) else {
+            guard let styled = Self.decodeAndStyle(pngData: data, mode: mode) else {
                 throw AmapNavigationError.invalidResponse
             }
             lock.withLock {
@@ -158,7 +188,7 @@ public final class DarkMapTileProcessor {
                 failedCooldownUntil.removeValue(forKey: key)
                 let tok = nextToken
                 nextToken += 1
-                let entry = CachedTile(cell: cell, image: styled, token: tok)
+                let entry = CachedTile(cell: cell, image: styled, token: tok, mode: mode)
                 cache[key] = entry
                 touchLRULocked(key)
                 evictIfNeededLocked()
@@ -181,7 +211,7 @@ public final class DarkMapTileProcessor {
             }
             if shouldLog {
                 let category = (error as? AmapNavigationError)?.diagnosticCategory ?? "tile_error"
-                onLog?("暗黑街道底图加载降级（cell=\(key), code=\(category)）")
+                onLog?("街道底图(\(mode.shortName))加载降级（cell=\(cell.cacheKey), code=\(category)）")
             }
         }
     }
@@ -210,6 +240,96 @@ public final class DarkMapTileProcessor {
                 break
             }
         }
+    }
+
+    /// Decodes Amap static map PNG according to `mode` (.dark, .color, .light).
+    public static func decodeAndStyle(pngData: Data, mode: MapBackdropMode) -> CGImage? {
+        switch mode {
+        case .dark:
+            return decodeAndDarkStyle(pngData: pngData)
+        case .color:
+            return decodeRawImage(pngData: pngData)
+        case .light:
+            return decodeAndLightStyle(pngData: pngData)
+        }
+    }
+
+    private static func decodeRawImage(pngData: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(pngData as CFData, nil),
+              let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            return nil
+        }
+        return raw
+    }
+
+    /// Brightened, slightly softened daylight tile for strong-sunlight / white-leaning cockpit readability.
+    public static func decodeAndLightStyle(pngData: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(pngData as CFData, nil),
+              let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            return nil
+        }
+        let w = raw.width
+        let h = raw.height
+        guard w > 0, h > 0 else { return nil }
+
+        let bytesPerRow = w * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * h)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: cs,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+        ctx.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let count = w * h
+        for i in 0..<count {
+            let off = i * 4
+            let r = Int(pixels[off])
+            let g = Int(pixels[off + 1])
+            let b = Int(pixels[off + 2])
+
+            let (nr, ng, nb) = transformDaylightMapPixelToBright(r: r, g: g, b: b)
+            pixels[off] = nr
+            pixels[off + 1] = ng
+            pixels[off + 2] = nb
+            pixels[off + 3] = 255
+        }
+        return ctx.makeImage()
+    }
+
+    public static func transformDaylightMapPixelToBright(r: Int, g: Int, b: Int) -> (UInt8, UInt8, UInt8) {
+        let maxC = max(r, max(g, b))
+        let minC = min(r, min(g, b))
+        let sat = maxC - minC
+        let lum = (r * 77 + g * 150 + b * 29) >> 8
+
+        // Preserve strong road/water/POI cues while lifting background blocks toward crisp bright daylight
+        if lum >= 170 {
+            let nr = min(255, 226 + ((r - 170) * 29) / 85)
+            let ng = min(255, 229 + ((g - 170) * 26) / 85)
+            let nb = min(255, 234 + ((b - 170) * 21) / 85)
+            return (UInt8(nr), UInt8(ng), UInt8(nb))
+        }
+        if sat <= 16 {
+            let nr = min(255, r + 42)
+            let ng = min(255, g + 44)
+            let nb = min(255, b + 48)
+            return (UInt8(nr), UInt8(ng), UInt8(nb))
+        }
+        // Keep street lines & water distinct with mild lift so HUD overlays stay legible
+        let nr = min(255, (r * 115 + 255 * 141) >> 8)
+        let ng = min(255, (g * 115 + 255 * 141) >> 8)
+        let nb = min(255, (b * 115 + 255 * 141) >> 8)
+        return (UInt8(nr), UInt8(ng), UInt8(nb))
     }
 
     /// Converts Amap's daylight static map PNG into a sleek high-contrast dark cockpit street map.

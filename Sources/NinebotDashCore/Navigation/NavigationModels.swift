@@ -251,6 +251,7 @@ public struct NavigationHUDState: Equatable, Sendable {
     public let destY: Double
     public let isDemoRoute: Bool
     public let simpleMode: Bool
+    public let brightMapBackdrop: Bool
 
     public init(
         status: NavigationStatus = .idle,
@@ -280,7 +281,8 @@ public struct NavigationHUDState: Equatable, Sendable {
         destX: Double = 0,
         destY: Double = 0,
         isDemoRoute: Bool = false,
-        simpleMode: Bool = false
+        simpleMode: Bool = false,
+        brightMapBackdrop: Bool = false
     ) {
         self.status = status
         self.travelMode = travelMode
@@ -310,6 +312,7 @@ public struct NavigationHUDState: Equatable, Sendable {
         self.destY = destY
         self.isDemoRoute = isDemoRoute
         self.simpleMode = simpleMode
+        self.brightMapBackdrop = brightMapBackdrop
     }
 }
 
