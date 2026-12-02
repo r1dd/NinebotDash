@@ -251,7 +251,7 @@ public struct NavigationHUDState: Equatable, Sendable {
     public let destY: Double
     public let isDemoRoute: Bool
     public let simpleMode: Bool
-    public let brightMapBackdrop: Bool
+    public var brightMapBackdrop: Bool
 
     public init(
         status: NavigationStatus = .idle,
