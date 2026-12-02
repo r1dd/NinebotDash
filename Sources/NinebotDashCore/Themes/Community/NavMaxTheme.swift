@@ -89,8 +89,8 @@ private func drawNavMaxLeadArrow(
     glowColor: DashColor
 ) {
     let r = dMax(4.0, radius)
-    let cosA = dCos(angleRad)
-    let sinA = dSin(angleRad)
+    let cosA = Foundation.cos(angleRad)
+    let sinA = Foundation.sin(angleRad)
     let perpX = -sinA
     let perpY = cosA
 
@@ -121,36 +121,37 @@ private func drawNavMaxLeadArrow(
 }
 
 private func navMaxLeadArrowAngleRad(ctx: DashThemeContext) -> Double {
+    let pi = Double.pi
     let nav = ctx.effectiveNav
     let active = nav.status == NavigationStatus.navigating
         || nav.status == NavigationStatus.rerouting
         || nav.status == NavigationStatus.arrived
     if active {
         if nav.hasNextTurnPoint && (dAbs(nav.nextTurnX) > 0.5 || dAbs(nav.nextTurnY) > 0.5) {
-            return dAtan2(nav.nextTurnY, nav.nextTurnX) + (DASH_PI * 0.5)
+            return Foundation.atan2(nav.nextTurnY, nav.nextTurnX) + (pi * 0.5)
         }
         switch nav.maneuver {
         case NavigationManeuver.left:
-            return -DASH_PI * 0.5
+            return -pi * 0.5
         case NavigationManeuver.right:
-            return DASH_PI * 0.5
+            return pi * 0.5
         case NavigationManeuver.slightLeft:
-            return -DASH_PI * 0.25
+            return -pi * 0.25
         case NavigationManeuver.slightRight:
-            return DASH_PI * 0.25
+            return pi * 0.25
         case NavigationManeuver.sharpLeft:
-            return -DASH_PI * 0.72
+            return -pi * 0.72
         case NavigationManeuver.sharpRight:
-            return DASH_PI * 0.72
+            return pi * 0.72
         case NavigationManeuver.uTurn:
-            return DASH_PI
+            return pi
         default:
             return 0.0
         }
     }
     let headingNorm = ((ctx.s.headingDegrees.truncatingRemainder(dividingBy: 360.0)) + 360.0).truncatingRemainder(dividingBy: 360.0)
     let signedDeg = headingNorm > 180.0 ? headingNorm - 360.0 : headingNorm
-    return dClamp(signedDeg, -45.0, 45.0) * (DASH_PI / 180.0) * 0.35
+    return dClamp(signedDeg, -45.0, 45.0) * (pi / 180.0) * 0.35
 }
 
 private func navMaxTireAlert(pressureBar: Double?, tempC: Double?) -> Int {
@@ -479,6 +480,23 @@ public func drawNavMaxTheme(
         // 将 [RJD] + [midGap] + [Badge] 作为一个整体在 rightZone 内水平居中，左右留白完全均等
         let groupTotalW = rjdTotalW + midGap + badgeW
         let groupStartX = rightZoneLeft + dMax(0.0, (rightZoneW - groupTotalW) * 0.5)
+
+        // 右侧无边框状态指示（靠右对齐，无绿色框）
+        let statusFontSz = mSp(m, 11.5)
+        let statusTextW = navMaxEstWidth(src.label, fontSize: statusFontSz)
+        let statusBlockW = dotR * 2.0 + dotToTextGap + statusTextW
+        let statusLeftX = rightZoneRight - statusBlockW
+        canvas.fillCircle(cx: statusLeftX + dotR, cy: badgeRowY, radius: dotR, color: src.color)
+        canvas.drawText(
+            text: src.label,
+            x: rightZoneRight,
+            y: badgeRowY + mHy(m, 0.5),
+            size: statusFontSz,
+            weight: DashFontWeight.heavy,
+            color: pal.white,
+            align: DashTextAlign.right,
+            monoDigits: true
+        )
 
         // 左侧 R · J · D 统一随速度与导航状态变色，中间分隔替换为随导航方向旋转与变色的领航箭头，铺满左侧整条
         let spdFrac = dClamp(ctx.fx.speedFrac, 0.0, 1.0)
