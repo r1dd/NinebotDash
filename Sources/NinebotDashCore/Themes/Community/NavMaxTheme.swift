@@ -9,7 +9,7 @@ import Foundation
 // name: 领航视界
 // shortTag: 导航最大化
 // subtitle: 超大主导航视口 · 速度变色RJD · 紧凑多色底栏
-// description: 导航最大化无框主题：放大主区域导航视口并融合暗角，右侧悬浮框下方展示无框速度动态变色发光 RJD 与连接状态及电压/航向罗盘胶囊，底部全宽紧凑排布车速、对齐标尺的整瓦功率、冰青手机电量与骑行时长、放大胎压与温度，以及绿橙交替的里程、极速、纵向G、峰值G、均速与峰值功率。
+// description: 导航最大化无框主题：放大主区域导航视口并融合暗角，右侧悬浮框下方居中均布无框速度动态变色发光 RJD 与自适应连接状态徽章（BLE 实时 / GPS ±35）及电压/航向罗盘胶囊，底部全宽紧凑排布车速、对齐标尺的整瓦功率、冰青手机电量与骑行时长、放大胎压与温度，以及绿橙交替的里程、极速、纵向G、峰值G、均速与峰值功率。
 // author: @ninebotdash-user
 // authorUrl: https://github.com/zyfzsi/NinebotDash
 // appearance: dark
@@ -224,7 +224,6 @@ private func drawNavMaxFlushPowerWidget(
             align: DashTextAlign.right
         )
 
-        // 底部"实时功率"四字严格左右两端对齐上方 1620 的左边缘与 W 的右边缘
         let subTitle = w < -40.0 ? "动能回收" : "实时功率"
         let subColor = w < -40.0 ? pal.emeraldHi : mixColor(pal.cyanHi, pal.gold, 0.45)
         let chars = Array(subTitle)
@@ -313,11 +312,13 @@ private func navMaxEstWidth(_ text: String, fontSize: Double) -> Double {
     var units = 0.0
     for ch in text {
         if ch == " " || ch == "." || ch == ":" || ch == "·" || ch == "(" || ch == ")" || ch == "°" {
-            units += 0.34
+            units += 0.38
+        } else if ch == "+" || ch == "-" || ch == "±" {
+            units += 0.62
         } else if ch.isASCII {
-            units += 0.56
+            units += 0.60
         } else {
-            units += 1.00
+            units += 1.04
         }
     }
     return units * fontSize
@@ -342,12 +343,10 @@ public func drawNavMaxTheme(
     let m = ctx.metrics
     let sp = ctx.screen
 
-    // 1. 纯黑铺底并裁剪原生禁区
     canvas.fillRect(rect: DashRect(x: 0.0, y: 0.0, width: sp.width, height: sp.height), color: pal.black)
     canvas.save()
     canvas.clipOutKeepouts()
 
-    // 2. 导航最大化主视口：占据整个主自由区，严格避开顶栏与右侧原生悬浮框
     let bottomBarH = mHy(m, 118.0)
     let bottomBarTop = sp.height - bottomBarH - mHy(m, 10.0)
     let navTop = stage.workRect.minY + mHy(m, 2.0)
@@ -369,10 +368,11 @@ public func drawNavMaxTheme(
         slideOffsetX: 0.0,
         ctx: ctx,
         pal: dashPal,
-        frameStyle: NavFrameStyle.seamlessVignette
+        frameStyle: NavFrameStyle.seamlessVignette,
+        brightMapBackdrop: ctx.effectiveNav.brightMapBackdrop
     )
 
-    // 3. 右侧悬浮框下方安全区：无框速度变色 RJD（在左） + 连接状态徽章（在右） + 实时电压/航向罗盘胶囊
+    // 3. 右侧悬浮框下方安全区：RJD 与自适应连接状态徽章（BLE 实时 / GPS ±35）整体居中均衡分布
     let rightZoneLeft = navX + navW + mWx(m, 10.0)
     let rightZoneRight = sp.width - sideMargin
     let rightZoneW = rightZoneRight - rightZoneLeft
@@ -384,31 +384,28 @@ public func drawNavMaxTheme(
         let subRowY = rightZoneTop + rightZoneH * 0.78
         let src = sourceIndicator(s: s, darkStyle: true)
 
-        // 右侧：连接状态徽章（圆点 + BLE/GPS/模拟）
-        let badgeW = mWx(m, 64.0)
-        let badgeH = mHy(m, 28.0)
-        let badgeX = rightZoneRight - badgeW
-        let badgeY = badgeRowY - badgeH * 0.5
-        let badgePath = DashPath()
-        badgePath.addRoundedRect(DashRect(x: badgeX, y: badgeY, width: badgeW, height: badgeH), badgeH * 0.5)
-        canvas.fillPath(path: badgePath, color: rgba(20.0, 26.0, 36.0, 0.92))
-        canvas.strokePath(path: badgePath, color: withAlpha(src.color, 0.52), lineWidth: mLine(m, 1.4), cap: DashLineCap.round, join: DashLineJoin.round, dash: nil)
+        // 先根据完整文案（如 "BLE 实时"、"GPS ±35"）精确计算徽章宽度，避免溢出右侧边界
+        let badgeFontSz = mSp(m, 11.5)
+        let dotR = mPx(m, 3.8)
+        let badgeLeftPad = mWx(m, 10.0)
+        let dotToTextGap = mWx(m, 5.0)
+        let badgeRightPad = mWx(m, 10.0)
+        let labelTextW = navMaxEstWidth(src.label, fontSize: badgeFontSz)
+        let rawBadgeW = badgeLeftPad + dotR * 2.0 + dotToTextGap + labelTextW + badgeRightPad
+        let badgeW = dMin(rightZoneW * 0.54, dMax(mWx(m, 64.0), rawBadgeW))
+        let badgeH = mHy(m, 27.0)
 
-        canvas.fillCircle(cx: badgeX + mWx(m, 14.0), cy: badgeRowY, radius: mPx(m, 4.2), color: src.color)
-        canvas.drawText(
-            text: src.label,
-            x: badgeX + mWx(m, 23.0),
-            y: badgeRowY + mHy(m, 0.5),
-            size: mSp(m, 12.5),
-            weight: DashFontWeight.heavy,
-            color: pal.white,
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
+        // RJD 字体宽度与间距
+        let midGap = mWx(m, 10.0)
+        let availForRjd = dMax(mWx(m, 46.0), rightZoneW - badgeW - midGap - mWx(m, 8.0))
+        let rjdFontSz = dMin(mSp(m, 27.0), dMax(mSp(m, 17.0), availForRjd * 0.42))
+        let rjdCharW = rjdFontSz * 0.64
+        let rjdTotalW = rjdCharW * 3.0
 
-        // 左侧：放大无框速度动态变色发光 RJD
-        // 低速(0~45%): 冰青 -> 霓虹紫 -> 琥珀金 过渡到 珊瑚橙 -> 琥珀金 -> 烈焰红
-        // 高速(45~100%): 烈焰橙红 -> 猩红脉冲
+        // 将 [RJD] + [midGap] + [Badge] 作为一个整体在 rightZone 内水平居中，左右留白完全均等
+        let groupTotalW = rjdTotalW + midGap + badgeW
+        let groupStartX = rightZoneLeft + dMax(0.0, (rightZoneW - groupTotalW) * 0.5)
+
         let spdFrac = dClamp(ctx.fx.speedFrac, 0.0, 1.0)
         let isRegen = ctx.fx.loadRegenFrac > 0.02 && ctx.fx.loadRegenFrac >= ctx.fx.loadOutFrac
 
@@ -432,50 +429,30 @@ public func drawNavMaxTheme(
         }
         let glowBoost = 0.48 + spdFrac * 0.34
 
-        let rjdRightX = badgeX - mWx(m, 10.0)
-        let rjdFontSz = dMin(mSp(m, 28.0), dMax(mSp(m, 18.0), (rjdRightX - rightZoneLeft) * 0.34))
-        let rjdCharW = rjdFontSz * 0.62
-        let rjdTotalW = rjdCharW * 3.0
-        let rjdStartX = dMax(rightZoneLeft, rjdRightX - rjdTotalW)
+        canvas.drawText(text: "R", x: groupStartX + rjdCharW * 0.5, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: colR, align: DashTextAlign.center, monoDigits: false, glowColor: withAlpha(colR, glowBoost), skew: 0.09)
+        canvas.drawText(text: "J", x: groupStartX + rjdCharW * 1.5, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: colJ, align: DashTextAlign.center, monoDigits: false, glowColor: withAlpha(colJ, glowBoost), skew: 0.09)
+        canvas.drawText(text: "D", x: groupStartX + rjdCharW * 2.5, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: colD, align: DashTextAlign.center, monoDigits: false, glowColor: withAlpha(colD, glowBoost), skew: 0.09)
 
+        let badgeX = groupStartX + rjdTotalW + midGap
+        let badgeY = badgeRowY - badgeH * 0.5
+        let badgePath = DashPath()
+        badgePath.addRoundedRect(DashRect(x: badgeX, y: badgeY, width: badgeW, height: badgeH), badgeH * 0.5)
+        canvas.fillPath(path: badgePath, color: rgba(20.0, 26.0, 36.0, 0.92))
+        canvas.strokePath(path: badgePath, color: withAlpha(src.color, 0.52), lineWidth: mLine(m, 1.4), cap: DashLineCap.round, join: DashLineJoin.round, dash: nil)
+
+        canvas.fillCircle(cx: badgeX + badgeLeftPad + dotR, cy: badgeRowY, radius: dotR, color: src.color)
         canvas.drawText(
-            text: "R",
-            x: rjdStartX + rjdCharW * 0.5,
-            y: badgeRowY,
-            size: rjdFontSz,
+            text: src.label,
+            x: badgeX + badgeLeftPad + dotR * 2.0 + dotToTextGap,
+            y: badgeRowY + mHy(m, 0.5),
+            size: badgeFontSz,
             weight: DashFontWeight.heavy,
-            color: colR,
-            align: DashTextAlign.center,
-            monoDigits: false,
-            glowColor: withAlpha(colR, glowBoost),
-            skew: 0.09
-        )
-        canvas.drawText(
-            text: "J",
-            x: rjdStartX + rjdCharW * 1.5,
-            y: badgeRowY,
-            size: rjdFontSz,
-            weight: DashFontWeight.heavy,
-            color: colJ,
-            align: DashTextAlign.center,
-            monoDigits: false,
-            glowColor: withAlpha(colJ, glowBoost),
-            skew: 0.09
-        )
-        canvas.drawText(
-            text: "D",
-            x: rjdStartX + rjdCharW * 2.5,
-            y: badgeRowY,
-            size: rjdFontSz,
-            weight: DashFontWeight.heavy,
-            color: colD,
-            align: DashTextAlign.center,
-            monoDigits: false,
-            glowColor: withAlpha(colD, glowBoost),
-            skew: 0.09
+            color: pal.white,
+            align: DashTextAlign.left,
+            monoDigits: true
         )
 
-        // RJD + BLE 下方美化胶囊栏：实时电压 + 航向罗盘（如 73.9V · NE 42°）
+        // RJD + 状态徽章下方胶囊条：实时电压 + 航向罗盘（无电压时居中显示航向罗盘）
         let pillH = mHy(m, 24.0)
         let pillRect = DashRect(x: rightZoneLeft, y: subRowY - pillH * 0.5, width: rightZoneW, height: pillH)
         let pillPath = DashPath()
@@ -487,38 +464,11 @@ public func drawNavMaxTheme(
         let compassStr = "\(s.compassLabel) \(deg)°"
         if let vt = ctx.battery.voltageText {
             let midDivX = pillRect.x + pillRect.width * 0.46
-            canvas.drawText(
-                text: vt,
-                x: midDivX - mWx(m, 7.0),
-                y: subRowY,
-                size: mSp(m, 13.0),
-                weight: DashFontWeight.heavy,
-                color: pal.cyanHi,
-                align: DashTextAlign.right,
-                monoDigits: true
-            )
+            canvas.drawText(text: vt, x: midDivX - mWx(m, 7.0), y: subRowY, size: mSp(m, 13.0), weight: DashFontWeight.heavy, color: pal.cyanHi, align: DashTextAlign.right, monoDigits: true)
             canvas.fillCircle(cx: midDivX, cy: subRowY, radius: mPx(m, 1.8), color: withAlpha(pal.dim, 0.7))
-            canvas.drawText(
-                text: compassStr,
-                x: midDivX + mWx(m, 7.0),
-                y: subRowY,
-                size: mSp(m, 13.0),
-                weight: DashFontWeight.heavy,
-                color: pal.amberHi,
-                align: DashTextAlign.left,
-                monoDigits: true
-            )
+            canvas.drawText(text: compassStr, x: midDivX + mWx(m, 7.0), y: subRowY, size: mSp(m, 13.0), weight: DashFontWeight.heavy, color: pal.amberHi, align: DashTextAlign.left, monoDigits: true)
         } else {
-            canvas.drawText(
-                text: compassStr,
-                x: pillRect.midX,
-                y: subRowY,
-                size: mSp(m, 13.0),
-                weight: DashFontWeight.heavy,
-                color: pal.amberHi,
-                align: DashTextAlign.center,
-                monoDigits: true
-            )
+            canvas.drawText(text: compassStr, x: pillRect.midX, y: subRowY, size: mSp(m, 13.0), weight: DashFontWeight.heavy, color: pal.amberHi, align: DashTextAlign.center, monoDigits: true)
         }
     }
 
@@ -527,98 +477,39 @@ public func drawNavMaxTheme(
     let barBottom = sp.height - mHy(m, 10.0)
     let barMidY = (barY + barBottom) * 0.5
 
-    canvas.drawLine(
-        x1: sideMargin,
-        y1: barY,
-        x2: sp.width - sideMargin,
-        y2: barY,
-        color: withAlpha(pal.cyan, 0.28),
-        width: mLine(m, 1.5),
-        cap: DashLineCap.round
-    )
+    canvas.drawLine(x1: sideMargin, y1: barY, x2: sp.width - sideMargin, y2: barY, color: withAlpha(pal.cyan, 0.28), width: mLine(m, 1.5), cap: DashLineCap.round)
 
-    // 4A. 左侧紧凑实时车速 + 放大 km/h
     let speedColX = sideMargin
     let speedColW = mWx(m, 158.0)
     let speedInt = iMax(0, roundInt(s.speedKmh))
     let speedText = "\(speedInt)"
     let speedPt = mSp(m, strLen(speedText) >= 3 ? 56.0 : 66.0)
     let isRegen = ctx.fx.loadRegenFrac > 0.02 && ctx.fx.loadRegenFrac >= ctx.fx.loadOutFrac
-    let speedColor = isRegen
-        ? pal.emeraldHi
-        : mixColor(pal.cyanHi, pal.amberHi, ctx.fx.redlineGlow * 0.72)
+    let speedColor = isRegen ? pal.emeraldHi : mixColor(pal.cyanHi, pal.amberHi, ctx.fx.redlineGlow * 0.72)
 
     let speedRightX = speedColX + mWx(m, 98.0)
-    canvas.drawText(
-        text: speedText,
-        x: speedRightX,
-        y: barMidY + mHy(m, 1.0),
-        size: speedPt,
-        weight: DashFontWeight.heavy,
-        color: speedColor,
-        align: DashTextAlign.right,
-        monoDigits: true,
-        glowColor: withAlpha(isRegen ? pal.emerald : pal.cyan, 0.30)
-    )
-    canvas.drawText(
-        text: "km/h",
-        x: speedRightX + mWx(m, 6.0),
-        y: barMidY + mHy(m, 12.0),
-        size: mSp(m, 16.5),
-        weight: DashFontWeight.heavy,
-        color: pal.cyan,
-        align: DashTextAlign.left,
-        monoDigits: false
-    )
+    canvas.drawText(text: speedText, x: speedRightX, y: barMidY + mHy(m, 1.0), size: speedPt, weight: DashFontWeight.heavy, color: speedColor, align: DashTextAlign.right, monoDigits: true, glowColor: withAlpha(isRegen ? pal.emerald : pal.cyan, 0.30))
+    canvas.drawText(text: "km/h", x: speedRightX + mWx(m, 6.0), y: barMidY + mHy(m, 12.0), size: mSp(m, 16.5), weight: DashFontWeight.heavy, color: pal.cyan, align: DashTextAlign.left, monoDigits: false)
 
-    // 4B. 紧邻车速的整瓦功率 / G值模块（"实时功率"四字严格左右对齐上方 1620 与 W）
     let loadX = speedColX + speedColW + mWx(m, 8.0)
     let loadW = mWx(m, 118.0)
-    let flushLoadRect = DashRect(
-        x: loadX,
-        y: barY + mHy(m, 10.0),
-        width: loadW,
-        height: barBottom - barY - mHy(m, 14.0)
-    )
+    let flushLoadRect = DashRect(x: loadX, y: barY + mHy(m, 10.0), width: loadW, height: barBottom - barY - mHy(m, 14.0))
     drawNavMaxFlushPowerWidget(canvas: canvas, rect: flushLoadRect, ctx: ctx, pal: pal)
 
-    // 纵向细分割线
     let divX = loadX + loadW + mWx(m, 14.0)
-    canvas.drawLine(
-        x1: divX,
-        y1: barY + mHy(m, 14.0),
-        x2: divX,
-        y2: barBottom - mHy(m, 10.0),
-        color: withAlpha(pal.magenta, 0.32),
-        width: mLine(m, 1.5),
-        cap: DashLineCap.round
-    )
+    canvas.drawLine(x1: divX, y1: barY + mHy(m, 14.0), x2: divX, y2: barBottom - mHy(m, 10.0), color: withAlpha(pal.magenta, 0.32), width: mLine(m, 1.5), cap: DashLineCap.round)
 
-    // 4C. 右半部双行紧凑多色无框遥测
     let infoLeftX = divX + mWx(m, 14.0)
     let infoRightX = sp.width - sideMargin
     let row1Y = barY + (barBottom - barY) * 0.30
     let row2Y = barY + (barBottom - barY) * 0.74
 
-    // 第1行左侧：手机电量 + 骑行时长（与左侧主车速一致的冰青亮色）
     let phoneBatSlot = formatSingleMetric(kind: MetricKind.phoneBattery, ctx: ctx, pal: dashPal)
-    let phoneBatText = phoneBatSlot.isPlaceholder
-        ? "手机电量 --"
-        : "手机电量 \(phoneBatSlot.value)\(phoneBatSlot.unit)"
+    let phoneBatText = phoneBatSlot.isPlaceholder ? "手机电量 --" : "手机电量 \(phoneBatSlot.value)\(phoneBatSlot.unit)"
     let row1LeftText = "\(phoneBatText) · 骑行时长 \(s.formattedDuration)"
 
-    canvas.drawText(
-        text: row1LeftText,
-        x: infoLeftX,
-        y: row1Y,
-        size: mSp(m, 16.5),
-        weight: DashFontWeight.heavy,
-        color: pal.cyanHi,
-        align: DashTextAlign.left,
-        monoDigits: true
-    )
+    canvas.drawText(text: row1LeftText, x: infoLeftX, y: row1Y, size: mSp(m, 16.5), weight: DashFontWeight.heavy, color: pal.cyanHi, align: DashTextAlign.left, monoDigits: true)
 
-    // 第1行右侧：放大前后轮胎压与同字号温度
     let tpAlpha = dClamp(ctx.fx.tireMix, 0.0, 1.0)
     if tpAlpha > 0.02 {
         let tp = ctx.effectiveTires
@@ -626,31 +517,10 @@ public func drawNavMaxTheme(
         let wheelGap = mWx(m, 10.0)
         let rearX = infoRightX - wheelW
         let frontX = rearX - wheelGap - wheelW
-        drawNavMaxSingleWheelTire(
-            canvas: canvas,
-            x: frontX,
-            cy: row1Y,
-            wheelTag: "F",
-            pressureBar: tp.frontPressureBar,
-            tempC: tp.frontTemperatureC,
-            m: m,
-            pal: pal,
-            alpha: tpAlpha
-        )
-        drawNavMaxSingleWheelTire(
-            canvas: canvas,
-            x: rearX,
-            cy: row1Y,
-            wheelTag: "R",
-            pressureBar: tp.rearPressureBar,
-            tempC: tp.rearTemperatureC,
-            m: m,
-            pal: pal,
-            alpha: tpAlpha
-        )
+        drawNavMaxSingleWheelTire(canvas: canvas, x: frontX, cy: row1Y, wheelTag: "F", pressureBar: tp.frontPressureBar, tempC: tp.frontTemperatureC, m: m, pal: pal, alpha: tpAlpha)
+        drawNavMaxSingleWheelTire(canvas: canvas, x: rearX, cy: row1Y, wheelTag: "R", pressureBar: tp.rearPressureBar, tempC: tp.rearTemperatureC, m: m, pal: pal, alpha: tpAlpha)
     }
 
-    // 第2行：绿橙绿橙绿橙 6段交替高亮（里程[绿] · 极速[橙] · 纵G[绿] · (峰)[橙] · 均速[绿] · 峰W[橙]）
     let tripSlot = formatSingleMetric(kind: MetricKind.tripDistance, ctx: ctx, pal: dashPal)
     let maxSlot = formatSingleMetric(kind: MetricKind.maxSpeed, ctx: ctx, pal: dashPal)
     let avgSlot = formatSingleMetric(kind: MetricKind.avgSpeed, ctx: ctx, pal: dashPal)
@@ -665,31 +535,26 @@ public func drawNavMaxTheme(
     let seg5 = "均速 \(avgSlot.value)"
     let seg6 = pkInt >= 50 ? "峰 \(pkInt)W" : ""
 
-    let row2Sz = mSp(m, 14.5)
+    let row2Sz = mSp(m, 14.2)
     let dotSep = " · "
     let dotW = navMaxEstWidth(dotSep, fontSize: row2Sz)
     var curX = infoLeftX
 
-    // 1. 里程（绿）
     canvas.drawText(text: seg1, x: curX, y: row2Y, size: row2Sz, weight: DashFontWeight.heavy, color: pal.emeraldHi, align: DashTextAlign.left, monoDigits: true)
     curX += navMaxEstWidth(seg1, fontSize: row2Sz)
     canvas.drawText(text: dotSep, x: curX, y: row2Y, size: row2Sz, weight: DashFontWeight.bold, color: pal.dim, align: DashTextAlign.left)
     curX += dotW
 
-    // 2. 极速（橙）
     canvas.drawText(text: seg2, x: curX, y: row2Y, size: row2Sz, weight: DashFontWeight.heavy, color: pal.amberHi, align: DashTextAlign.left, monoDigits: true)
     curX += navMaxEstWidth(seg2, fontSize: row2Sz)
     canvas.drawText(text: dotSep, x: curX, y: row2Y, size: row2Sz, weight: DashFontWeight.bold, color: pal.dim, align: DashTextAlign.left)
     curX += dotW
 
-    // 3. 纵G（绿）
     canvas.drawText(text: seg3, x: curX, y: row2Y, size: row2Sz, weight: DashFontWeight.heavy, color: pal.emeraldHi, align: DashTextAlign.left, monoDigits: true)
-    curX += navMaxEstWidth(seg3, fontSize: row2Sz) + mWx(m, 4.0)
+    curX += navMaxEstWidth(seg3, fontSize: row2Sz) + mWx(m, 9.0)
 
-    // 4. (峰 G)（橙）
     canvas.drawText(text: seg4, x: curX, y: row2Y, size: row2Sz, weight: DashFontWeight.heavy, color: pal.amberHi, align: DashTextAlign.left, monoDigits: true)
 
-    // 右侧对齐：均速（绿） · 峰W（橙）
     if !seg6.isEmpty {
         canvas.drawText(text: seg6, x: infoRightX, y: row2Y, size: row2Sz, weight: DashFontWeight.heavy, color: pal.amberHi, align: DashTextAlign.right, monoDigits: true)
         let seg6RightReserve = navMaxEstWidth(seg6, fontSize: row2Sz)
