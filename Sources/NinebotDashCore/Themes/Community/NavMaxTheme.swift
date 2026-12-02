@@ -79,6 +79,80 @@ private func buildDashPaletteFromNavMax(_ pal: NavMaxPalette) -> DashThemePalett
     )
 }
 
+private func drawNavMaxLeadArrow(
+    canvas: DashCanvas,
+    cx: Double,
+    cy: Double,
+    radius: Double,
+    angleRad: Double,
+    color: DashColor,
+    glowColor: DashColor
+) {
+    let r = dMax(4.0, radius)
+    let cosA = dCos(angleRad)
+    let sinA = dSin(angleRad)
+    let perpX = -sinA
+    let perpY = cosA
+
+    let tipX = cx + cosA * r
+    let tipY = cy + sinA * r
+    let baseCenterX = cx - cosA * (r * 0.72)
+    let baseCenterY = cy - sinA * (r * 0.72)
+    let wingHalf = r * 0.68
+    let notchX = cx - cosA * (r * 0.22)
+    let notchY = cy - sinA * (r * 0.22)
+
+    let leftWingX = baseCenterX + perpX * wingHalf
+    let leftWingY = baseCenterY + perpY * wingHalf
+    let rightWingX = baseCenterX - perpX * wingHalf
+    let rightWingY = baseCenterY - perpY * wingHalf
+
+    let arrowPath = DashPath()
+    arrowPath.moveTo(tipX, tipY)
+    arrowPath.lineTo(rightWingX, rightWingY)
+    arrowPath.lineTo(notchX, notchY)
+    arrowPath.lineTo(leftWingX, leftWingY)
+    arrowPath.close()
+
+    canvas.save()
+    canvas.setShadow(blur: 8.0, color: glowColor)
+    canvas.fillPath(path: arrowPath, color: color)
+    canvas.restore()
+}
+
+private func navMaxLeadArrowAngleRad(ctx: DashThemeContext) -> Double {
+    let nav = ctx.effectiveNav
+    let active = nav.status == NavigationStatus.navigating
+        || nav.status == NavigationStatus.rerouting
+        || nav.status == NavigationStatus.arrived
+    if active {
+        if nav.hasNextTurnPoint && (dAbs(nav.nextTurnX) > 0.5 || dAbs(nav.nextTurnY) > 0.5) {
+            return dAtan2(nav.nextTurnY, nav.nextTurnX) + (DASH_PI * 0.5)
+        }
+        switch nav.maneuver {
+        case NavigationManeuver.left:
+            return -DASH_PI * 0.5
+        case NavigationManeuver.right:
+            return DASH_PI * 0.5
+        case NavigationManeuver.slightLeft:
+            return -DASH_PI * 0.25
+        case NavigationManeuver.slightRight:
+            return DASH_PI * 0.25
+        case NavigationManeuver.sharpLeft:
+            return -DASH_PI * 0.72
+        case NavigationManeuver.sharpRight:
+            return DASH_PI * 0.72
+        case NavigationManeuver.uTurn:
+            return DASH_PI
+        default:
+            return 0.0
+        }
+    }
+    let headingNorm = ((ctx.s.headingDegrees.truncatingRemainder(dividingBy: 360.0)) + 360.0).truncatingRemainder(dividingBy: 360.0)
+    let signedDeg = headingNorm > 180.0 ? headingNorm - 360.0 : headingNorm
+    return dClamp(signedDeg, -45.0, 45.0) * (DASH_PI / 180.0) * 0.35
+}
+
 private func navMaxTireAlert(pressureBar: Double?, tempC: Double?) -> Int {
     let p = pressureBar ?? 2.4
     let t = tempC ?? 25.0
@@ -372,7 +446,7 @@ public func drawNavMaxTheme(
         brightMapBackdrop: ctx.effectiveNav.brightMapBackdrop
     )
 
-    // 3. 右侧悬浮框下方安全区：左侧 R · J · D 统一速度变色铺满，右侧无框状态圆点与文字贴右对齐
+    // 3. 右侧悬浮框下方安全区：RJD 与自适应连接状态徽章（BLE 实时 / GPS ±35）整体居中均衡分布
     let rightZoneLeft = navX + navW + mWx(m, 10.0)
     let rightZoneRight = sp.width - sideMargin
     let rightZoneW = rightZoneRight - rightZoneLeft
@@ -384,32 +458,39 @@ public func drawNavMaxTheme(
         let subRowY = rightZoneTop + rightZoneH * 0.78
         let src = sourceIndicator(s: s, darkStyle: true)
 
-        // 右侧无边框状态指示（贴右对齐，仅圆点 + 状态文字）
-        let statusFontSz = mSp(m, 12.0)
+        // 先根据完整文案（如 "BLE 实时"、"GPS ±35"）精确计算徽章宽度，避免溢出右侧边界
+        let badgeFontSz = mSp(m, 11.5)
         let dotR = mPx(m, 3.8)
+        let badgeLeftPad = mWx(m, 10.0)
         let dotToTextGap = mWx(m, 5.0)
-        let statusTextW = navMaxEstWidth(src.label, fontSize: statusFontSz)
-        let statusTotalW = dotR * 2.0 + dotToTextGap + statusTextW
-        let statusLeftX = rightZoneRight - statusTotalW
+        let badgeRightPad = mWx(m, 10.0)
+        let labelTextW = navMaxEstWidth(src.label, fontSize: badgeFontSz)
+        let rawBadgeW = badgeLeftPad + dotR * 2.0 + dotToTextGap + labelTextW + badgeRightPad
+        let badgeW = dMin(rightZoneW * 0.54, dMax(mWx(m, 64.0), rawBadgeW))
+        let badgeH = mHy(m, 27.0)
 
-        canvas.fillCircle(cx: statusLeftX + dotR, cy: badgeRowY, radius: dotR, color: src.color)
-        canvas.drawText(
-            text: src.label,
-            x: rightZoneRight,
-            y: badgeRowY + mHy(m, 0.5),
-            size: statusFontSz,
-            weight: DashFontWeight.heavy,
-            color: pal.white,
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
+        // RJD 字体宽度与间距
+        let midGap = mWx(m, 10.0)
+        let availForRjd = dMax(mWx(m, 46.0), rightZoneW - badgeW - midGap - mWx(m, 8.0))
+        let rjdFontSz = dMin(mSp(m, 27.0), dMax(mSp(m, 17.0), availForRjd * 0.42))
+        let rjdCharW = rjdFontSz * 0.64
+        let rjdTotalW = rjdCharW * 3.0
 
-        // 左侧 R · J · D 三个字统一随速度渐变变色，并带发光分隔符铺满左侧可用宽度
+        // 将 [RJD] + [midGap] + [Badge] 作为一个整体在 rightZone 内水平居中，左右留白完全均等
+        let groupTotalW = rjdTotalW + midGap + badgeW
+        let groupStartX = rightZoneLeft + dMax(0.0, (rightZoneW - groupTotalW) * 0.5)
+
+        // 左侧 R · J · D 统一随速度与导航状态变色，中间分隔替换为随导航方向旋转与变色的领航箭头，铺满左侧整条
         let spdFrac = dClamp(ctx.fx.speedFrac, 0.0, 1.0)
         let isRegen = ctx.fx.loadRegenFrac > 0.02 && ctx.fx.loadRegenFrac >= ctx.fx.loadOutFrac
+        let isRerouting = ctx.effectiveNav.status == NavigationStatus.rerouting
+        let isArrived = ctx.effectiveNav.status == NavigationStatus.arrived
+        let isNavigating = ctx.effectiveNav.status == NavigationStatus.navigating
 
         let unifiedRjdColor: DashColor
-        if isRegen {
+        if isRerouting {
+            unifiedRjdColor = pal.amberHi
+        } else if isArrived || isRegen {
             unifiedRjdColor = pal.emeraldHi
         } else if spdFrac < 0.35 {
             let t = dClamp(spdFrac / 0.35, 0.0, 1.0)
@@ -421,13 +502,26 @@ public func drawNavMaxTheme(
             let t = dClamp((spdFrac - 0.70) / 0.30, 0.0, 1.0)
             unifiedRjdColor = mixColor(pal.amberHi, pal.crimsonHi, t)
         }
+
+        let arrowColor: DashColor
+        if isRerouting {
+            arrowColor = pal.amberHi
+        } else if isArrived {
+            arrowColor = pal.emeraldHi
+        } else if isNavigating {
+            arrowColor = mixColor(pal.cyanHi, unifiedRjdColor, 0.55)
+        } else {
+            arrowColor = unifiedRjdColor
+        }
+
         let glowBoost = 0.45 + spdFrac * 0.35
         let rjdGlow = withAlpha(unifiedRjdColor, glowBoost)
+        let arrowGlow = withAlpha(arrowColor, dMin(0.90, glowBoost + 0.12))
 
         let rjdLeftX = rightZoneLeft + mWx(m, 2.0)
         let rjdRightX = statusLeftX - mWx(m, 12.0)
         let rjdSpanW = dMax(mWx(m, 54.0), rjdRightX - rjdLeftX)
-        let rjdFontSz = dMin(mSp(m, 26.0), dMax(mSp(m, 18.0), rjdSpanW * 0.25))
+        let rjdFontSz = dMin(mSp(m, 25.0), dMax(mSp(m, 17.5), rjdSpanW * 0.24))
         let halfChar = rjdFontSz * 0.34
 
         let posR = rjdLeftX + halfChar
@@ -435,13 +529,13 @@ public func drawNavMaxTheme(
         let posJ = (posR + posD) * 0.5
         let sep1X = (posR + posJ) * 0.5
         let sep2X = (posJ + posD) * 0.5
-        let sepColor = withAlpha(unifiedRjdColor, 0.65)
-        let sepSz = rjdFontSz * 0.52
+        let arrowAngleRad = navMaxLeadArrowAngleRad(ctx: ctx)
+        let arrowRadius = dMin(mPx(m, 7.2), dMax(mPx(m, 4.8), (posJ - posR) * 0.24))
 
         canvas.drawText(text: "R", x: posR, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
-        canvas.drawText(text: "·", x: sep1X, y: badgeRowY, size: sepSz, weight: DashFontWeight.heavy, color: sepColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow)
+        drawNavMaxLeadArrow(canvas: canvas, cx: sep1X, cy: badgeRowY, radius: arrowRadius, angleRad: arrowAngleRad, color: arrowColor, glowColor: arrowGlow)
         canvas.drawText(text: "J", x: posJ, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
-        canvas.drawText(text: "·", x: sep2X, y: badgeRowY, size: sepSz, weight: DashFontWeight.heavy, color: sepColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow)
+        drawNavMaxLeadArrow(canvas: canvas, cx: sep2X, cy: badgeRowY, radius: arrowRadius, angleRad: arrowAngleRad, color: arrowColor, glowColor: arrowGlow)
         canvas.drawText(text: "D", x: posD, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
 
         // RJD + 状态徽章下方胶囊条：实时电压 + 航向罗盘（无电压时居中显示航向罗盘）
