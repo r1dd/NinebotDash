@@ -62,6 +62,7 @@ private final class RenderPipeline {
     private var xiaohaReading: XiaohaBatteryReading?
     private var amapKey: String = ""
     private var darkMapBackdropEnabled: Bool = true
+    private var mapBackdropMode: MapBackdropMode = .dark
     private var navSimpleModeEnabled: Bool = false
     private var bleSpeedHistory: [Double] = []
     private var lastBLEHistoryAt: Double = 0
@@ -137,6 +138,7 @@ private final class RenderPipeline {
         clearXiaohaReading: Bool = false,
         amapKey: String? = nil,
         darkMapBackdropEnabled: Bool? = nil,
+        mapBackdropMode: MapBackdropMode? = nil,
         navSimpleModeEnabled: Bool? = nil
     ) {
         lock.withLock {
@@ -164,6 +166,7 @@ private final class RenderPipeline {
             }
             if let amapKey { self.amapKey = amapKey }
             if let darkMapBackdropEnabled { self.darkMapBackdropEnabled = darkMapBackdropEnabled }
+            if let mapBackdropMode { self.mapBackdropMode = mapBackdropMode }
             if let navSimpleModeEnabled { self.navSimpleModeEnabled = navSimpleModeEnabled }
         }
     }
@@ -229,8 +232,8 @@ private final class RenderPipeline {
         let dt = now - lastTickUptime
         lastTickUptime = now
 
-        let (curTheme, curModel, curDemo, curDemoNav, curDemoTire, curRangeMode, curPreferBLE, curCtrlCfg, curBmsCfg, curMaxScale, curStreaming, curAntiPreempt, curForeground, curTarget, curBat, curChg, curBatCfg, curXiaoha, curAmapKey, curDarkMap, curSimpleNav) = lock.withLock {
-            (theme, dashboardModel, demoMode, demoNavigationEnabled, demoTirePressureEnabled, ninebotRangeMode, preferBLE, controllerConfig, bmsConfig, maxScaleKmh, streaming, antiPreemptKeepalive, appForeground, targetIP, batteryLevel, isCharging, batterySettings, xiaohaReading, amapKey, darkMapBackdropEnabled, navSimpleModeEnabled)
+        let (curTheme, curModel, curDemo, curDemoNav, curDemoTire, curRangeMode, curPreferBLE, curCtrlCfg, curBmsCfg, curMaxScale, curStreaming, curAntiPreempt, curForeground, curTarget, curBat, curChg, curBatCfg, curXiaoha, curAmapKey, curDarkMap, curMapMode, curSimpleNav) = lock.withLock {
+            (theme, dashboardModel, demoMode, demoNavigationEnabled, demoTirePressureEnabled, ninebotRangeMode, preferBLE, controllerConfig, bmsConfig, maxScaleKmh, streaming, antiPreemptKeepalive, appForeground, targetIP, batteryLevel, isCharging, batterySettings, xiaohaReading, amapKey, darkMapBackdropEnabled, mapBackdropMode, navSimpleModeEnabled)
         }
         let hasHTTPStream = previewServer.hasActiveStreamClients
         if !curForeground && !curStreaming && !hasHTTPStream {
@@ -429,6 +432,7 @@ private final class RenderPipeline {
                     for: tileGcj,
                     apiKey: curAmapKey,
                     enabled: curDarkMap,
+                    mode: curMapMode,
                     uptime: now
                 )
                 renderer.setDynamicMapBackdrop(tile?.image)
@@ -452,7 +456,9 @@ private final class RenderPipeline {
                 fixUptime: liveCoord?.fixUptime,
                 simpleMode: curSimpleNav
             )
-            if navOut.hudState.status == .arrived {
+            var patchedHud = navOut.hudState
+            patchedHud.brightMapBackdrop = (tileAlign != nil) && curMapMode.isBrightBackdrop
+            if patchedHud.status == .arrived {
                 let arrivedDestination = navOut.hudState.destinationName
                 let travelMode = navOut.hudState.travelMode
                 navEngine.stopNavigation()
@@ -465,14 +471,14 @@ private final class RenderPipeline {
                 frameGate.reset()
                 onNavigationArrived?(arrivedDestination)
             } else {
-                snap.navigation = navOut.hudState
+                snap.navigation = patchedHud
                 if navOut.shouldRequestReroute, let gcj = navOut.currentGcj02 {
                     onRequestReroute?(gcj)
                 }
-                if lastReportedNavStatus != navOut.hudState.status || (now - lastReportedNavUptime) >= 0.6 {
-                    lastReportedNavStatus = navOut.hudState.status
+                if lastReportedNavStatus != patchedHud.status || (now - lastReportedNavUptime) >= 0.6 {
+                    lastReportedNavStatus = patchedHud.status
                     lastReportedNavUptime = now
-                    onNavigationHUDChanged?(navOut.hudState)
+                    onNavigationHUDChanged?(patchedHud)
                 }
             }
         } else {
@@ -855,6 +861,15 @@ final class DashboardController: ObservableObject {
             }
         }
     }
+    @Published var navMapBackdropMode: MapBackdropMode = .dark {
+        didSet {
+            UserDefaults.standard.set(navMapBackdropMode.rawValue, forKey: "nd_nav_map_backdrop_mode")
+            pipeline.update(mapBackdropMode: navMapBackdropMode)
+            tileProcessor.clearCache()
+            pipeline.resetFrameGate()
+            appendLog("街道底图风格已切换为：\(navMapBackdropMode.displayName)", category: "NAV")
+        }
+    }
     @Published var navSimpleModeEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(navSimpleModeEnabled, forKey: "nd_nav_simple_mode")
@@ -1044,6 +1059,7 @@ final class DashboardController: ObservableObject {
             batterySettings: batterySettings,
             amapKey: storedAmapKey,
             darkMapBackdropEnabled: navDarkMapBackdropEnabled,
+            mapBackdropMode: navMapBackdropMode,
             navSimpleModeEnabled: navSimpleModeEnabled
         )
         activeTelemetrySource = isDemoMode ? .demo : .gpsIMU
@@ -2500,6 +2516,10 @@ final class DashboardController: ObservableObject {
         }
         if d.object(forKey: "nd_nav_dark_map") != nil {
             navDarkMapBackdropEnabled = d.bool(forKey: "nd_nav_dark_map")
+        }
+        if let savedBackdrop = d.string(forKey: "nd_nav_map_backdrop_mode"),
+           let mode = MapBackdropMode(rawValue: savedBackdrop) {
+            navMapBackdropMode = mode
         }
         if d.object(forKey: "nd_nav_simple_mode") != nil {
             navSimpleModeEnabled = d.bool(forKey: "nd_nav_simple_mode")
