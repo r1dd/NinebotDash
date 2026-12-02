@@ -539,8 +539,8 @@ public func drawNavMaxTheme(
         let rjdLeftX = rightZoneLeft + mWx(m, 2.0)
         let rjdRightX = statusLeftX - mWx(m, 12.0)
         let rjdSpanW = dMax(mWx(m, 54.0), rjdRightX - rjdLeftX)
-        let rjdFontSz = dMin(mSp(m, 25.0), dMax(mSp(m, 17.5), rjdSpanW * 0.24))
-        let halfChar = rjdFontSz * 0.34
+        let arrowRjdFontSz = dMin(mSp(m, 25.0), dMax(mSp(m, 17.5), rjdSpanW * 0.24))
+        let halfChar = arrowRjdFontSz * 0.34
 
         let posR = rjdLeftX + halfChar
         let posD = rjdRightX - halfChar
@@ -550,11 +550,11 @@ public func drawNavMaxTheme(
         let arrowAngleRad = navMaxLeadArrowAngleRad(ctx: ctx)
         let arrowRadius = dMin(mPx(m, 7.2), dMax(mPx(m, 4.8), (posJ - posR) * 0.24))
 
-        canvas.drawText(text: "R", x: posR, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
+        canvas.drawText(text: "R", x: posR, y: badgeRowY, size: arrowRjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
         drawNavMaxLeadArrow(canvas: canvas, cx: sep1X, cy: badgeRowY, radius: arrowRadius, angleRad: arrowAngleRad, color: arrowColor, glowColor: arrowGlow)
-        canvas.drawText(text: "J", x: posJ, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
+        canvas.drawText(text: "J", x: posJ, y: badgeRowY, size: arrowRjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
         drawNavMaxLeadArrow(canvas: canvas, cx: sep2X, cy: badgeRowY, radius: arrowRadius, angleRad: arrowAngleRad, color: arrowColor, glowColor: arrowGlow)
-        canvas.drawText(text: "D", x: posD, y: badgeRowY, size: rjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
+        canvas.drawText(text: "D", x: posD, y: badgeRowY, size: arrowRjdFontSz, weight: DashFontWeight.heavy, color: unifiedRjdColor, align: DashTextAlign.center, monoDigits: false, glowColor: rjdGlow, skew: 0.09)
 
         // RJD + 状态徽章下方胶囊条：实时电压 + 航向罗盘（无电压时居中显示航向罗盘）
         let pillH = mHy(m, 24.0)
