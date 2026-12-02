@@ -277,17 +277,24 @@ struct NavigationSheetView: View {
 
             Toggle(isOn: $controller.navDarkMapBackdropEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("显示暗黑街道底图")
+                    Text("显示实时街道底图")
                     Text(
                         controller.navSimpleModeEnabled
                             ? "关闭简易导航模式后可显示街道底图"
-                            : "联网时加载暗黑风格实时街道底图，断网或信号弱时自动切换为路线图"
+                            : "联网时加载实时街道底图，断网或信号弱时自动切换为纯路线图"
                     )
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 }
             }
             .disabled(controller.navSimpleModeEnabled)
+
+            Picker("街道底图风格", selection: $controller.navMapBackdropMode) {
+                ForEach(MapBackdropMode.allCases, id: \.self) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .disabled(controller.navSimpleModeEnabled || !controller.navDarkMapBackdropEnabled)
         }
     }
 
